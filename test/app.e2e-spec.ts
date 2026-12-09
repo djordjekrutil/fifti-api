@@ -214,8 +214,10 @@ describe('usages', () => {
   it('ETag and If-None-Match', async () => {
     const res = await api(app).get(`/v1/shares/${shareId}`).set(bearer(a.token)).expect(200);
     const etag = res.headers.etag;
-    expect(etag).toBe(`"v${res.body.version}"`);
+    expect(etag).toBe(`"v${res.body.version}-f2"`);
     await api(app).get(`/v1/shares/${shareId}`).set(bearer(a.token)).set('If-None-Match', etag).expect(304);
+    // An ETag from before the response format changed (image links) must not give 304.
+    await api(app).get(`/v1/shares/${shareId}`).set(bearer(a.token)).set('If-None-Match', `"v${res.body.version}"`).expect(200);
     await api(app).post(`/v1/shares/${shareId}/usages`).set(bearer(b.token)).send({ clientId: uuid() }).expect(201);
     await api(app).get(`/v1/shares/${shareId}`).set(bearer(a.token)).set('If-None-Match', etag).expect(200);
   });
