@@ -9,6 +9,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './common/auth/auth.guard';
 import { AllExceptionsFilter } from './common/http-exception.filter';
+import { prettyTransport } from './common/pretty-transport';
 import { ipTracker, principalTracker, UNLIMITED } from './common/throttle';
 import { AppConfig, AppConfigModule } from './config/config.module';
 import { HealthModule } from './health/health.module';
@@ -47,7 +48,7 @@ import { UsagesModule } from './usages/usages.module';
             censor: '[redacted]',
           },
           autoLogging: { ignore: (req) => req.url === '/health' },
-          transport: config.get('NODE_ENV') === 'development' ? { target: 'pino-pretty', options: { singleLine: true } } : undefined,
+          transport: prettyTransport(config.get('NODE_ENV')),
         },
       }),
     }),
