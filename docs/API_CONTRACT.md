@@ -63,7 +63,7 @@ Access token: short-lived JWT (15 min) in `Authorization: Bearer`; an expired on
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| POST | `/auth/anonymous` | `{ platform: "ios"\|"android"\|"web", deviceName? }` (lenient: platform is lowercased and anything else becomes `web`; deviceName is cut to 80 chars; same for `/auth/recover`) | `{ accessToken, refreshToken, user, recoveryKey }` |
+| POST | `/auth/anonymous` | `{ platform: "ios"\|"android"\|"web", deviceName? }` (lenient: platform is lowercased and anything else becomes `web`; deviceName is cut to 80 chars; same for `/auth/recover`). On every app input body an optional field may also be `null`, which means the same as leaving it out | `{ accessToken, refreshToken, user, recoveryKey }` |
 | POST | `/auth/refresh` | `{ refreshToken }` | `{ accessToken, refreshToken }` |
 | POST | `/auth/recover` | `{ recoveryKey, platform, deviceName? }` | `{ accessToken, refreshToken, user }` (rate limited) |
 | POST | `/auth/logout` | `{ refreshToken }` | `204` |

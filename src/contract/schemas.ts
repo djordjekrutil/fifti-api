@@ -5,6 +5,12 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+/**
+ * Optional input field that also accepts null (clients often send null for "not set").
+ * null and a missing field mean the same thing, so services only ever see undefined.
+ */
+const optionalIn = <T extends z.ZodType>(schema: T) => schema.nullish().transform((v) => v ?? undefined);
+
 export const MemberColorSchema = z
   .enum(['aqua', 'lime', 'lavender', 'peach', 'coral', 'green'])
   .meta({ id: 'MemberColor' });
@@ -47,10 +53,7 @@ const DevicePlatform = z.preprocess((v) => {
   const p = typeof v === 'string' ? v.trim().toLowerCase() : '';
   return p === 'ios' || p === 'android' ? p : 'web';
 }, PlatformSchema);
-const DeviceName = z.preprocess(
-  (v) => (typeof v === 'string' ? v.trim().slice(0, 80) || undefined : undefined),
-  z.string().max(80).optional(),
-);
+const DeviceName = optionalIn(z.string()).transform((v) => v?.trim().slice(0, 80) || undefined);
 
 export const AnonymousAuthBody = z.object({
   platform: DevicePlatform,
@@ -201,11 +204,11 @@ export class ListSharesQueryDto extends createZodDto(ListSharesQuery) {}
 
 export const PatchMembershipBody = z
   .object({
-    archived: z.boolean().optional(),
-    nickname: z.string().trim().min(1).max(24).optional(),
-    color: MemberColorSchema.optional(),
+    archived: optionalIn(z.boolean()),
+    nickname: optionalIn(z.string().trim().min(1).max(24)),
+    color: optionalIn(MemberColorSchema),
   })
-  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Nothing to update');
 export class PatchMembershipDto extends createZodDto(PatchMembershipBody) {}
 
 // ---------- join ----------
@@ -237,8 +240,8 @@ export class SharePreviewDto extends createZodDto(SharePreviewSchema) {}
 
 export const JoinBody = z.object({
   code: z.string().min(3).max(40),
-  nickname: z.string().trim().min(1).max(24).optional(),
-  color: MemberColorSchema.optional(),
+  nickname: optionalIn(z.string().trim().min(1).max(24)),
+  color: optionalIn(MemberColorSchema),
 });
 export class JoinDto extends createZodDto(JoinBody) {}
 
@@ -292,17 +295,17 @@ export class UsagePageDto extends createZodDto(UsagePageSchema) {}
 
 export const CreateUsageBody = z.object({
   clientId: uuid,
-  itemId: uuid.optional(),
-  quantity: z.number().int().min(1).max(20).default(1),
-  usedAt: z.iso.datetime({ offset: true }).optional(),
-  forMemberId: uuid.optional(),
+  itemId: optionalIn(uuid),
+  quantity: z.number().int().min(1).max(20).nullish().transform((v) => v ?? 1),
+  usedAt: optionalIn(z.iso.datetime({ offset: true })),
+  forMemberId: optionalIn(uuid),
 });
 export class CreateUsageDto extends createZodDto(CreateUsageBody) {}
 
 export const UpdateUsageBody = z.object({
   itemId: uuid.nullable().optional(),
-  quantity: z.number().int().min(1).max(20).optional(),
-  usedAt: z.iso.datetime({ offset: true }).optional(),
+  quantity: optionalIn(z.number().int().min(1).max(20)),
+  usedAt: optionalIn(z.iso.datetime({ offset: true })),
   version: z.number().int().min(1),
 });
 export class UpdateUsageDto extends createZodDto(UpdateUsageBody) {}
