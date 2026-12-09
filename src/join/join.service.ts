@@ -10,6 +10,8 @@ import { ShareViewService } from '../shares/share-view.service';
 
 type CodeWithShare = AccessCode & { share: Share & { members: Member[] }; member: Member | null };
 
+const DISPLAY_NAME_MAX = 40;
+
 @Injectable()
 export class JoinService {
   constructor(
@@ -77,6 +79,11 @@ export class JoinService {
         });
       }
 
+      // A user with no name yet takes the nickname from their first join (the app greets them by it).
+      await tx.user.updateMany({
+        where: { id: p.userId, displayName: null },
+        data: { displayName: member.nickname.slice(0, DISPLAY_NAME_MAX) },
+      });
       await tx.accessCode.update({ where: { id: code.id }, data: { usedCount: { increment: 1 } } });
       await bumpShareVersion(tx, share.id);
       await this.audit.log(

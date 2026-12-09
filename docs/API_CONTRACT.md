@@ -85,7 +85,7 @@ Access token: short-lived JWT (15 min) in `Authorization: Bearer`; an expired on
 | POST | `/join/preview` | `{ code }` | `SharePreview` |
 | POST | `/join` | `{ code, nickname?, color? }` | `201 { shareId, member: MemberStat }` |
 
-`code` is normalized server-side (uppercase, dashes and spaces ignored). For `JOIN` codes `color` is required and `nickname` defaults to the user's `displayName`. A `RECONNECT` code binds the caller's User to its pre-set member and ignores `nickname`/`color`. Rate limited per IP and per user. Code formats: `JOIN` codes look like `SALAD-7K2QXM` (prefix from the share name), `RECONNECT` codes like `RC-7K2Q-XM4D`; always display them as received.
+`code` is normalized server-side (uppercase, dashes and spaces ignored). For `JOIN` codes `color` is required and `nickname` defaults to the user's `displayName`. A user without a `displayName` gets the member's nickname as `displayName` on their first successful join (JOIN or RECONNECT). A `RECONNECT` code binds the caller's User to its pre-set member and ignores `nickname`/`color`. Rate limited per IP and per user. Code formats: `JOIN` codes look like `SALAD-7K2QXM` (prefix from the share name), `RECONNECT` codes like `RC-7K2Q-XM4D`; always display them as received.
 
 ```ts
 SharePreview {
