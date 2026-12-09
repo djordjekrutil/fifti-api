@@ -1,3 +1,4 @@
+import { appImageUrl } from '../common/image-url';
 import { Injectable } from '@nestjs/common';
 import type { UserPrincipal } from '../common/auth/auth.types';
 import { aggregateMoney } from '../common/money';
@@ -89,7 +90,7 @@ export class StatsService {
       buckets,
       topItems: top.flatMap(([itemId, count]) => {
         const item = items.find((i) => i.id === itemId);
-        return item ? [{ itemId, name: item.name, imageUrl: item.imageUrl, count }] : [];
+        return item ? [{ itemId, name: item.name, imageUrl: appImageUrl('items', itemId, item.imageUrl), count }] : [];
       }),
       forecast: ctx.forecast,
       expiresAt: share.expiresAt?.toISOString() ?? null,

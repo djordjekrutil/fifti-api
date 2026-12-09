@@ -148,6 +148,8 @@ Only available items are returned. `frequent` = up to 6 items the caller used mo
 
 ```ts
 Item { id; name; description: string | null; category: string | null; imageUrl: string | null; regularPriceMinor: number | null; unitCost: number; available: boolean; myCount: number; totalCount: number }
+
+Images in app responses (`Item.imageUrl`, share `imageUrl`, usage `item.imageUrl`, `topItems[].imageUrl`, join preview) are always absolute links to this API: `GET /v1/images/items/:id?v=…` or `/v1/images/shares/:id?v=…`. Public, no token, CORS like every route, `Cache-Control: public, max-age=604800, immutable`; `v` changes when the image changes. The API serves the bytes itself, from the bucket or from the source site, so Flutter web (CanvasKit) and plain-http sources work. Admin responses keep the original link.
 ```
 
 ## 7. Usages

@@ -98,6 +98,56 @@ export class StorageService {
     }
   }
 
+  /**
+   * Loads an image for the app: from our bucket when the link is one of ours, otherwise from the
+   * public web (SSRF-guarded on every redirect hop). Returns null when it is missing or not an image.
+   */
+  async loadImage(source: string): Promise<{ contentType: string; body: Buffer } | null> {
+    const key = ownKey(source);
+    if (key) {
+      if (!this.enabled) return null;
+      try {
+        const obj = await this.s3().send(new GetObjectCommand({ Bucket: this.config.get('S3_BUCKET'), Key: key }));
+        const type = (obj.ContentType ?? '').split(';')[0].trim();
+        const body = obj.Body ? Buffer.from(await obj.Body.transformToByteArray()) : null;
+        return body && EXT[type] ? { contentType: type, body } : null;
+      } catch (err) {
+        this.logger.warn(`Could not read ${key}: ${(err as Error).message}`);
+        return null;
+      }
+    }
+    return this.fetchRemoteImage(source);
+  }
+
+  private async fetchRemoteImage(url: string): Promise<{ contentType: string; body: Buffer } | null> {
+    let current = url;
+    try {
+      for (let hop = 0; hop < 4; hop++) {
+        if (!isPublicHttpUrl(current)) return null;
+        const res = await fetch(current, {
+          signal: AbortSignal.timeout(15_000),
+          redirect: 'manual',
+          headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const next = res.headers.get('location');
+          if (!next) return null;
+          current = new URL(next, current).toString();
+          continue;
+        }
+        const type = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+        if (!res.ok || !EXT[type]) return null;
+        if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) return null;
+        const body = Buffer.from(await res.arrayBuffer());
+        return body.length > 0 && body.length <= MAX_IMAGE_BYTES ? { contentType: type, body } : null;
+      }
+      return null;
+    } catch (err) {
+      this.logger.warn(`Could not load image ${url}: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   /** Used by the health check when storage is configured. */
   async ping(): Promise<void> {
     await this.s3()
@@ -106,6 +156,13 @@ export class StorageService {
         if (err.name !== 'NoSuchKey') throw err;
       });
   }
+}
+
+const OWN_KEY = /\/v1\/files\/(uploads\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.[a-z]{3,4})(?:\?.*)?$/;
+
+/** Bucket key when the link points at this API's /v1/files route, else null. */
+export function ownKey(source: string): string | null {
+  return OWN_KEY.exec(source)?.[1] ?? null;
 }
 
 /** Only plain public http(s) URLs; never internal hosts (the URLs come from web research). */

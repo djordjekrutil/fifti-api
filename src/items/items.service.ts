@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Item } from '../../generated/prisma/client';
 import type { UserPrincipal } from '../common/auth/auth.types';
+import { appImageUrl } from '../common/image-url';
 import { toNum } from '../common/money';
 import type { ItemView } from '../contract/schemas';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,7 +13,7 @@ export function itemView(item: Item, myCount = 0, totalCount = 0): ItemView {
     name: item.name,
     description: item.description,
     category: item.category,
-    imageUrl: item.imageUrl,
+    imageUrl: appImageUrl('items', item.id, item.imageUrl),
     regularPriceMinor: toNum(item.regularPriceMinor),
     unitCost: item.unitCost,
     available: item.available,
