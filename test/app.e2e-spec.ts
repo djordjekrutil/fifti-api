@@ -110,11 +110,18 @@ describe('identity', () => {
     await api(app).post('/v1/auth/refresh').send({ refreshToken: u.refreshToken }).expect(401);
   });
 
+  it('a share code typed as a recovery key gets a clear error', async () => {
+    const { code } = await shareWithCode(app, admin);
+    const res = await api(app).post('/v1/auth/recover').send({ recoveryKey: code.toLowerCase(), platform: null, deviceName: null }).expect(400);
+    expect(res.body.error).toMatchObject({ code: 'NOT_A_RECOVERY_KEY', details: { codeType: 'JOIN' } });
+  });
+
   it('unknown recovery key is rejected; rotated key replaces the old one', async () => {
-    await api(app).post('/v1/auth/recover').send({ recoveryKey: 'AAAA-BBBB-CCCC', platform: 'ios' }).expect(401);
+    const unknown = await api(app).post('/v1/auth/recover').send({ recoveryKey: 'AAAA-BBBB-CCCC', platform: 'ios' }).expect(400);
+    expect(unknown.body.error.code).toBe('RECOVERY_KEY_INVALID');
     const u = await newUser(app);
     const rot = await api(app).post('/v1/me/recovery-key/rotate').set(bearer(u.token)).expect(200);
-    await api(app).post('/v1/auth/recover').send({ recoveryKey: u.recoveryKey, platform: 'ios' }).expect(401);
+    await api(app).post('/v1/auth/recover').send({ recoveryKey: u.recoveryKey, platform: 'ios' }).expect(400);
     await api(app).post('/v1/auth/recover').send({ recoveryKey: rot.body.recoveryKey, platform: 'ios' }).expect(200);
   });
 });

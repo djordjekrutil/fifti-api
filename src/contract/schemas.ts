@@ -65,7 +65,7 @@ export const RefreshBody = z.object({ refreshToken: z.string().min(10).max(200) 
 export class RefreshDto extends createZodDto(RefreshBody) {}
 
 export const RecoverBody = z.object({
-  recoveryKey: z.string().min(12).max(40),
+  recoveryKey: z.string().min(4).max(40),
   platform: DevicePlatform,
   deviceName: DeviceName,
 });
