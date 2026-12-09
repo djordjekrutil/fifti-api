@@ -404,6 +404,45 @@ describe('admin', () => {
     expect(res.body.errors.map((e: { line: number }) => e.line)).toEqual([4, 5]);
   });
 
+  it('app gets item images through /v1/images, served from the API origin', async () => {
+    const { shareId, code } = await shareWithCode(app, admin);
+    const user = await newUser(app);
+    await api(app).post('/v1/join').set(bearer(user.token)).send({ code, nickname: 'Slike', color: 'aqua' }).expect(201);
+    const item = await api(app)
+      .post(`/v1/admin/shares/${shareId}/items`)
+      .set(bearer(admin))
+      .send({ name: 'Cezar', imageUrl: 'https://cdn.example.com/cezar.png' })
+      .expect(201);
+    const plain = await api(app).post(`/v1/admin/shares/${shareId}/items`).set(bearer(admin)).send({ name: 'Bez slike' }).expect(201);
+
+    const list = await api(app).get(`/v1/shares/${shareId}/items`).set(bearer(user.token)).expect(200);
+    const items = (Array.isArray(list.body) ? list.body : list.body.items) as { id: string; imageUrl: string | null }[];
+    const url = items.find((i) => i.id === item.body.id)!.imageUrl!;
+    expect(url).toMatch(new RegExp(`/v1/images/items/${item.body.id}\\?v=[0-9a-f]{10}$`));
+    expect(items.find((i) => i.id === plain.body.id)!.imageUrl).toBeNull();
+
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    const realFetch = global.fetch;
+    const spy = jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
+      const target = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+      if (target.startsWith('https://cdn.example.com/')) {
+        return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return realFetch(input, init);
+    });
+    try {
+      const path = new URL(url).pathname + new URL(url).search;
+      const img = await api(app).get(path).set('Origin', 'http://localhost:5173').expect(200);
+      expect(img.headers['content-type']).toBe('image/png');
+      expect(img.headers['cache-control']).toContain('max-age');
+      expect(img.headers['access-control-allow-origin']).toBeTruthy();
+      expect(Buffer.from(img.body as Buffer).equals(png)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    await api(app).get(`/v1/images/items/${plain.body.id}`).expect(404);
+  });
+
   it('CSV re-import adds images to existing items instead of duplicating them', async () => {
     const { shareId } = await shareWithCode(app, admin);
     const post = (csv: string) =>

@@ -1,3 +1,4 @@
+import { appImageUrl } from '../common/image-url';
 import { Injectable } from '@nestjs/common';
 import type { AccessCode, Member, MemberColor, Share } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -29,7 +30,7 @@ export class JoinService {
       subtitle: share.subtitle,
       category: share.category,
       unit: { one: share.unitOne, few: share.unitFew, many: share.unitMany },
-      imageUrl: share.imageUrl,
+      imageUrl: appImageUrl('shares', share.id, share.imageUrl),
       capacity: share.capacity,
       totalPriceMinor: Number(share.totalPriceMinor),
       currency: share.currency,

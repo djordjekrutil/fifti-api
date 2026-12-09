@@ -1,3 +1,4 @@
+import { appImageUrl } from '../common/image-url';
 import { Injectable } from '@nestjs/common';
 import type { Item, Member, Share, Usage } from '../../generated/prisma/client';
 import { notFound } from '../common/errors';
@@ -109,7 +110,7 @@ export class ShareViewService {
       shareId: u.shareId,
       memberId: u.memberId,
       createdByMemberId: u.createdByMemberId,
-      item: u.item ? { id: u.item.id, name: u.item.name, imageUrl: u.item.imageUrl } : null,
+      item: u.item ? { id: u.item.id, name: u.item.name, imageUrl: appImageUrl('items', u.item.id, u.item.imageUrl) } : null,
       quantity: u.quantity,
       usedAt: u.usedAt.toISOString(),
       regularPriceMinor: toNum(u.regularPriceMinor),
@@ -176,7 +177,7 @@ export class ShareViewService {
       subtitle: share.subtitle,
       category: share.category,
       unit: { one: share.unitOne, few: share.unitFew, many: share.unitMany },
-      imageUrl: share.imageUrl,
+      imageUrl: appImageUrl('shares', share.id, share.imageUrl),
       capacity: share.capacity,
       used: numbers.used,
       remaining: numbers.remaining,
