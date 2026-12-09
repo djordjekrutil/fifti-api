@@ -370,6 +370,27 @@ describe('admin', () => {
     expect(res.body.errors.map((e: { line: number }) => e.line)).toEqual([4, 5]);
   });
 
+  it('CSV re-import adds images to existing items instead of duplicating them', async () => {
+    const { shareId } = await shareWithCode(app, admin);
+    const post = (csv: string) =>
+      api(app)
+        .post(`/v1/admin/shares/${shareId}/items/import-csv`)
+        .set(bearer(admin))
+        .attach('file', Buffer.from(csv), { filename: 'meni.csv', contentType: 'text/csv' })
+        .expect(201);
+    await post('naziv,kategorija,cena\nCezar,Salate,890\nBowl,Bowl,1250\n');
+    const res = await post('naziv,slika\ncezar ,https://cdn.example.com/cezar.jpg\nBowl,nije-link\nNovo,https://cdn.example.com/novo.png\n');
+    expect(res.body.updated.map((i: { name: string; imageUrl: string | null; regularPriceMinor: number; category: string }) => [i.name, i.imageUrl, i.regularPriceMinor, i.category])).toEqual([
+      ['Cezar', 'https://cdn.example.com/cezar.jpg', 89_000, 'Salate'],
+      ['Bowl', null, 125_000, 'Bowl'],
+    ]);
+    expect(res.body.created.map((i: { name: string; imageUrl: string | null }) => [i.name, i.imageUrl])).toEqual([['Novo', 'https://cdn.example.com/novo.png']]);
+    expect(res.body.errors.map((e: { line: number }) => e.line)).toEqual([3]);
+    const items = await api(app).get(`/v1/admin/shares/${shareId}/items`).set(bearer(admin)).expect(200);
+    const list = Array.isArray(items.body) ? items.body : items.body.items;
+    expect(list).toHaveLength(3);
+  });
+
   it('menu import with Claude (mocked): queued → ready → apply', async () => {
     const { shareId } = await shareWithCode(app, admin);
     const created = await api(app)

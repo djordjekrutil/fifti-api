@@ -84,6 +84,7 @@ export class StorageService {
       const res = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
       const type = (res.headers.get('content-type') ?? '').split(';')[0].trim();
       if (!res.ok || !EXT[type]) return null;
+      if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) return null;
       const body = Buffer.from(await res.arrayBuffer());
       if (body.length === 0 || body.length > MAX_IMAGE_BYTES) return null;
       const key = this.newKey(type);

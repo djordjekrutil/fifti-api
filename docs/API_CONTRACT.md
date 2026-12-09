@@ -201,7 +201,7 @@ Exact request and response schemas (AdminShare, AccessCode, AdminMember, AdminIt
 | GET, POST | `/admin/shares/:id/items` | CRUD with image |
 | PATCH, DELETE | `/admin/items/:id` | delete = mark unavailable if used |
 | POST | `/admin/shares/:id/items/copy-from/:sourceShareId` | copy a menu |
-| POST | `/admin/shares/:id/items/import-csv` | multipart field `file`; header row with `name\|naziv, description\|opis, category\|kategorija, price\|cena, unitCost\|krediti, imageUrl\|slika`; `,` or `;`; prices in major units (`890`, `1.250,00`) → `{ created, errors: { line, message }[] }` |
+| POST | `/admin/shares/:id/items/import-csv` | multipart field `file`; header row with `name\|naziv, description\|opis, category\|kategorija, price\|cena, unitCost\|krediti, imageUrl\|slika`; `,` or `;`; prices in major units (`890`, `1.250,00`); `slika` is a public `https://` link, copied into the bucket when storage is configured. A row whose name matches an existing item (case-insensitive) updates it with its non-empty cells, so re-importing adds images without duplicates → `{ created, updated, errors: { line, message }[] }` (errors also list warnings for imported rows, e.g. an image that is not a link) |
 | POST | `/admin/shares/:id/imports` | `{ query, urls? }` → `202 { importId }` (Claude web research) |
 | GET | `/admin/imports/:id` | `{ status: queued\|running\|ready\|failed\|applied, suggestions: ImportSuggestion[], error: { code, message } \| null }` (`IMPORT_NO_RESULTS`, `IMPORT_FAILED`) |
 | POST | `/admin/imports/:id/apply` | `{ accept: { suggestionId, overrides? }[] }` → `{ items: AdminItem[] }`; images are copied into our storage when it is configured |

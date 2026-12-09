@@ -6,6 +6,7 @@ import { parseCsv } from '../common/csv';
 import { notFound, validation } from '../common/errors';
 import { parseMajorToMinor, toNum } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { bumpShareVersion } from '../shares/capacity';
 
 export interface ItemInput {
@@ -28,6 +29,7 @@ export class AdminItemsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   view(i: Item, totalCount = 0) {
@@ -167,7 +169,11 @@ export class AdminItemsService {
   /**
    * CSV with a header row. Columns (case-insensitive, Serbian aliases accepted):
    * name|naziv, description|opis, category|kategorija, price|cena (major units, e.g. 850 or 1.250,00),
-   * unitCost|krediti, imageUrl|slika.
+   * unitCost|krediti, imageUrl|slika (a public https link).
+   *
+   * A row whose name matches an item already in the share (case-insensitive) updates that item with
+   * the non-empty cells, so a menu can be imported again to add images without duplicates.
+   * When storage is configured, images are copied into the bucket; otherwise the link is kept.
    */
   async importCsv(admin: AdminPrincipal, shareId: string, csv: string) {
     const share = await this.prisma.share.findUnique({ where: { id: shareId } });
@@ -187,38 +193,99 @@ export class AdminItemsService {
     };
     if (idx.name < 0) throw validation('CSV must have a "name" (or "naziv") column.');
 
-    const created = [];
+    const existing = new Map<string, Item>();
+    for (const item of await this.prisma.item.findMany({ where: { shareId }, orderBy: { createdAt: 'asc' } })) {
+      const key = nameKey(item.name);
+      if (!existing.has(key)) existing.set(key, item);
+    }
+
+    type Parsed = { line: number; name: string; input: ItemInput; image: string };
+    const parsed: Parsed[] = [];
     const errors: { line: number; message: string }[] = [];
+    const seen = new Set<string>();
     for (let r = 1; r < rows.length; r++) {
+      const line = r + 1;
       const cell = (i: number) => (i >= 0 ? (rows[r][i] ?? '').trim() : '');
-      const name = cell(idx.name);
+      const name = cell(idx.name).slice(0, 120);
       if (!name) {
-        errors.push({ line: r + 1, message: 'Missing name.' });
+        errors.push({ line, message: 'Missing name.' });
+        continue;
+      }
+      if (seen.has(nameKey(name))) {
+        errors.push({ line, message: `"${name}" appears more than once in this file.` });
         continue;
       }
       const priceRaw = cell(idx.price);
       const price = priceRaw ? parseMajorToMinor(priceRaw, share.currency) : null;
       if (priceRaw && price === null) {
-        errors.push({ line: r + 1, message: `Unreadable price "${priceRaw}".` });
+        errors.push({ line, message: `Unreadable price "${priceRaw}".` });
         continue;
       }
-      const unitCost = cell(idx.unitCost) ? Number(cell(idx.unitCost)) : 1;
-      if (!Number.isInteger(unitCost) || unitCost < 1 || unitCost > 100) {
-        errors.push({ line: r + 1, message: 'unitCost must be a whole number 1–100.' });
+      const unitCostRaw = cell(idx.unitCost);
+      const unitCost = unitCostRaw ? Number(unitCostRaw) : undefined;
+      if (unitCost !== undefined && (!Number.isInteger(unitCost) || unitCost < 1 || unitCost > 100)) {
+        errors.push({ line, message: 'unitCost must be a whole number 1–100.' });
         continue;
       }
       const image = cell(idx.imageUrl);
-      created.push(
-        await this.create(admin, shareId, {
-          name: name.slice(0, 120),
-          description: cell(idx.description) || null,
-          category: cell(idx.category) || null,
-          regularPriceMinor: toNum(price),
+      if (image && !/^https?:\/\//i.test(image)) {
+        errors.push({ line, message: `Image "${image.slice(0, 80)}" is not an http(s) link; item imported without it.` });
+      }
+      seen.add(nameKey(name));
+      parsed.push({
+        line,
+        name,
+        image: /^https?:\/\//i.test(image) ? image : '',
+        input: {
+          description: cell(idx.description) || undefined,
+          category: cell(idx.category) || undefined,
+          regularPriceMinor: price === null ? undefined : toNum(price),
           unitCost,
-          imageUrl: /^https?:\/\//.test(image) ? image : null,
-        }),
-      );
+        },
+      });
     }
-    return { created, errors };
+
+    const images = await mapLimit(parsed, 6, async (p) =>
+      p.image ? ((await this.storage.copyRemoteImage(p.image)) ?? p.image) : undefined,
+    );
+
+    const created = [];
+    const updated = [];
+    for (const [i, p] of parsed.entries()) {
+      const input: ItemInput = { ...p.input, imageUrl: images[i] };
+      const match = existing.get(nameKey(p.name));
+      if (match) {
+        updated.push(await this.update(admin, match.id, input));
+      } else {
+        created.push(
+          await this.create(admin, shareId, {
+            name: p.name,
+            description: input.description ?? null,
+            category: input.category ?? null,
+            regularPriceMinor: input.regularPriceMinor ?? null,
+            unitCost: input.unitCost ?? 1,
+            imageUrl: input.imageUrl ?? null,
+          }),
+        );
+      }
+    }
+    errors.sort((a, b) => a.line - b.line);
+    return { created, updated, errors };
   }
+}
+
+const nameKey = (name: string) => name.trim().toLocaleLowerCase('sr').replace(/\s+/g, ' ');
+
+/** Runs fn over items with at most `limit` in flight; results keep input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
