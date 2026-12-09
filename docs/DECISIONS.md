@@ -19,3 +19,4 @@ Short log of architectural and product decisions. Newest on top. Format: date ·
 - 2026-12-09 · Money in integer minor units, computed on the server · no float errors, one source of truth.
 - 2026-12-09 · Polling with ETag for sync in v1 · simplest reliable option; SSE can be added later without changing endpoints.
 - 2026-12-09 · Menu import through Claude web search with an admin review step · real data, nothing saved without confirmation.
+- 2026-12-09 · Bootstrap admin env never changes an existing admin unless BOOTSTRAP_ADMIN_RESET=true · env stays a one-time seed, but a locked-out owner can recover without database access; every start logs what bootstrap did.

@@ -40,7 +40,8 @@ Images (optional): `docker compose up -d minio minio-init` and keep the `S3_*` v
 | `DATABASE_URL` | yes | | Postgres connection string |
 | `JWT_SECRET` | yes | | ≥ 32 chars. Signs access tokens; changing it signs everyone out of the current access token only |
 | `RECOVERY_KEY_PEPPER` | yes | | ≥ 32 chars. **Never change after launch**: recovery keys stop working |
-| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | first deploy | | Creates the first OWNER when no admin exists; ignored afterwards |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | first deploy | | Creates the first OWNER when no admin exists; ignored afterwards (the start log says so). Password ≥ 10 chars |
+| `BOOTSTRAP_ADMIN_RESET` | no | `false` | Recovery: `true` sets that admin's password from `BOOTSTRAP_ADMIN_PASSWORD` on the next start, re-enables it as OWNER and closes its sessions. Remove it after one deploy |
 | `CORS_ORIGINS` | production | any origin | Comma-separated, e.g. the CMS URL |
 | `APP_PUBLIC_URL` | recommended | `https://fifti.app` | Base of join links and QR codes (`/join/<code>`) |
 | `API_PUBLIC_URL` | no | `https://$RAILWAY_PUBLIC_DOMAIN` | Base of image links when the bucket is private |

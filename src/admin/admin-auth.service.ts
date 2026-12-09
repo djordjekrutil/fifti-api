@@ -10,6 +10,16 @@ import { AppConfig } from '../config/config.module';
 import { PrismaService } from '../prisma/prisma.service';
 
 const DAY = 24 * 60 * 60 * 1000;
+export const MIN_ADMIN_PASSWORD = 10;
+
+export type BootstrapPlan = 'create' | 'reset' | 'reset_unknown_email' | 'ignored';
+
+/** What the bootstrap step does on start, given the admins in the database. */
+export function bootstrapPlan(s: { adminCount: number; emailExists: boolean; reset: boolean }): BootstrapPlan {
+  if (s.adminCount === 0) return 'create';
+  if (!s.reset) return 'ignored';
+  return s.emailExists ? 'reset' : 'reset_unknown_email';
+}
 // Same work whether or not the email exists, so response time does not reveal accounts.
 const DUMMY_HASH = '$argon2id$v=19$m=65536,t=3,p=4$uE7kfwa9h0I9u7CC+V+QRQ$sYJX7DyIB7wjjBjYTwCEkTHOl5ltF7C3PbKivejj3zE';
 
@@ -37,17 +47,51 @@ export class AdminAuthService implements OnApplicationBootstrap {
     return argon2.hash(password, { type: argon2.argon2id });
   }
 
-  /** Creates the first OWNER from BOOTSTRAP_ADMIN_* when there are no admins yet. */
+  /**
+   * Creates the first OWNER from BOOTSTRAP_ADMIN_* when there are no admins yet. Later starts
+   * leave admins alone, unless BOOTSTRAP_ADMIN_RESET=true asks to reset that admin's password.
+   * Every case logs what happened, so a login that fails after a deploy can be traced.
+   */
   async onApplicationBootstrap(): Promise<void> {
-    const email = this.config.get('BOOTSTRAP_ADMIN_EMAIL');
+    const email = this.config.get('BOOTSTRAP_ADMIN_EMAIL')?.toLowerCase();
     const password = this.config.get('BOOTSTRAP_ADMIN_PASSWORD');
-    if (!email || !password) return;
-    if ((await this.prisma.admin.count()) > 0) return;
-    const admin = await this.prisma.admin.create({
-      data: { email: email.toLowerCase(), passwordHash: await this.hashPassword(password), role: 'OWNER', name: 'Owner' },
-    });
-    await this.audit.log({ actor: 'system', entity: 'Admin', entityId: admin.id, action: 'bootstrap_owner' });
-    this.logger.log(`Bootstrap OWNER admin created: ${admin.email}`);
+    const reset = this.config.get('BOOTSTRAP_ADMIN_RESET');
+    if (!email || !password) {
+      if (email || password || reset) this.logger.warn('BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must both be set; bootstrap skipped.');
+      return;
+    }
+    if (password.length < MIN_ADMIN_PASSWORD) {
+      this.logger.warn(
+        `BOOTSTRAP_ADMIN_PASSWORD has ${password.length} characters; use at least ${MIN_ADMIN_PASSWORD}. ` +
+          'It still works for login, but the CMS will not accept a password this short when you change it.',
+      );
+    }
+    const existing = await this.prisma.admin.findUnique({ where: { email } });
+    const plan = bootstrapPlan({ adminCount: await this.prisma.admin.count(), emailExists: !!existing, reset });
+
+    if (plan === 'create') {
+      const admin = await this.prisma.admin.create({
+        data: { email, passwordHash: await this.hashPassword(password), role: 'OWNER', name: 'Owner' },
+      });
+      await this.audit.log({ actor: 'system', entity: 'Admin', entityId: admin.id, action: 'bootstrap_owner' });
+      this.logger.log(`Bootstrap OWNER admin created: ${admin.email}`);
+    } else if (plan === 'reset' && existing) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.admin.update({
+          where: { id: existing.id },
+          data: { passwordHash: await this.hashPassword(password), disabledAt: null, role: 'OWNER' },
+        });
+        await tx.adminSession.updateMany({ where: { adminId: existing.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await this.audit.log({ actor: 'system', entity: 'Admin', entityId: existing.id, action: 'bootstrap_reset' }, tx);
+      });
+      this.logger.warn(`BOOTSTRAP_ADMIN_RESET: password reset for ${email}. Remove BOOTSTRAP_ADMIN_RESET now.`);
+    } else if (plan === 'reset_unknown_email') {
+      this.logger.warn(`BOOTSTRAP_ADMIN_RESET is set, but no admin has the email ${email}; nothing changed.`);
+    } else if (existing) {
+      this.logger.log(`Admin ${email} exists; BOOTSTRAP_ADMIN_PASSWORD is ignored (set BOOTSTRAP_ADMIN_RESET=true once to apply it).`);
+    } else {
+      this.logger.warn(`Admins already exist and none has the email ${email}; BOOTSTRAP_ADMIN_* is ignored.`);
+    }
   }
 
   async login(email: string, password: string) {
