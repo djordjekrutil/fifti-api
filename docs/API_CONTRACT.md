@@ -65,7 +65,7 @@ Access token: short-lived JWT (15 min) in `Authorization: Bearer`; an expired on
 |---|---|---|---|
 | POST | `/auth/anonymous` | `{ platform: "ios"\|"android"\|"web", deviceName? }` (lenient: platform is lowercased and anything else becomes `web`; deviceName is cut to 80 chars; same for `/auth/recover`). On every app input body an optional field may also be `null`, which means the same as leaving it out | `{ accessToken, refreshToken, user, recoveryKey }` |
 | POST | `/auth/refresh` | `{ refreshToken }` | `{ accessToken, refreshToken }` |
-| POST | `/auth/recover` | `{ recoveryKey, platform, deviceName? }` | `{ accessToken, refreshToken, user }` (rate limited) |
+| POST | `/auth/recover` | `{ recoveryKey, platform?, deviceName? }`; the key is matched ignoring case, spaces and dashes (O→0, I/L→1) | `{ accessToken, refreshToken, user }` (rate limited). No token needed and no nickname or code: the device signs in as the same user and `GET /shares` lists all their shares. Errors are `400`, never `401`: `RECOVERY_KEY_INVALID`, or `NOT_A_RECOVERY_KEY` with `details.codeType` (`JOIN`/`RECONNECT`) when a share code was typed here |
 | POST | `/auth/logout` | `{ refreshToken }` | `204` |
 
 ## 3. Me

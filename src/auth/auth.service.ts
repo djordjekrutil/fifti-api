@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Platform, User } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
-import { generateRecoveryKey, normalizeCrockford } from '../common/codes';
+import { generateRecoveryKey, normalizeCode, normalizeCrockford } from '../common/codes';
 import { hmacSha256, newRefreshToken, refreshTokenSessionId, sha256 } from '../common/crypto';
 import { AppError } from '../common/errors';
 import { AppConfig } from '../config/config.module';
@@ -50,7 +50,16 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { recoveryKeyHash: this.hashRecoveryKey(recoveryKey) },
     });
-    if (!user) throw new AppError('UNAUTHENTICATED', 'Unknown recovery key.');
+    if (!user) {
+      // Not 401: this route needs no token, and a 401 would send clients into their refresh flow.
+      const code = await this.prisma.accessCode.findUnique({ where: { code: normalizeCode(recoveryKey) }, select: { type: true } });
+      if (code) {
+        throw new AppError('NOT_A_RECOVERY_KEY', 'This is a share code, not a recovery key. Join with it instead.', {
+          codeType: code.type,
+        });
+      }
+      throw new AppError('RECOVERY_KEY_INVALID', 'Unknown recovery key.');
+    }
     const session = await this.createDevice(user.id, platform, deviceName);
     await this.audit.log({
       actor: { kind: 'user', userId: user.id, deviceId: session.deviceId },
