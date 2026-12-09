@@ -21,3 +21,4 @@ Short log of architectural and product decisions. Newest on top. Format: date ·
 - 2026-12-09 · Menu import through Claude web search with an admin review step · real data, nothing saved without confirmation.
 - 2026-12-09 · Bootstrap admin env never changes an existing admin unless BOOTSTRAP_ADMIN_RESET=true · env stays a one-time seed, but a locked-out owner can recover without database access; every start logs what bootstrap did.
 - 2026-12-09 · CSV import matches existing items by name and fills only non-empty cells; images are copied into the bucket when configured · re-importing a menu to add images must not duplicate items, and a copied image does not break when the source site changes it.
+- 2026-12-09 · First join sets a missing displayName from the nickname (plus a one-off backfill from the earliest membership) · the app greets the user by name; nickname stays per share and is still not identity.

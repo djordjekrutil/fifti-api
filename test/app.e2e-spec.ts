@@ -65,6 +65,18 @@ describe('health and errors', () => {
 });
 
 describe('identity', () => {
+  it('first join gives a nameless user the nickname as displayName; a set name is kept', async () => {
+    const { code } = await shareWithCode(app, admin);
+    const fresh = await newUser(app);
+    await api(app).post('/v1/join').set(bearer(fresh.token)).send({ code, nickname: 'Đole', color: 'lavender' }).expect(201);
+    expect((await api(app).get('/v1/me').set(bearer(fresh.token)).expect(200)).body.displayName).toBe('Đole');
+
+    const named = await newUser(app);
+    await api(app).patch('/v1/me').set(bearer(named.token)).send({ displayName: 'Kile' }).expect(200);
+    await api(app).post('/v1/join').set(bearer(named.token)).send({ code, nickname: 'Kum', color: 'coral' }).expect(201);
+    expect((await api(app).get('/v1/me').set(bearer(named.token)).expect(200)).body.displayName).toBe('Kile');
+  });
+
   it('anonymous user, me, displayName', async () => {
     const u = await newUser(app);
     expect(u.recoveryKey).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
