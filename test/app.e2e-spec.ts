@@ -190,6 +190,39 @@ describe('join', () => {
     const list = await api(app).get('/v1/shares').set(bearer(u.token)).expect(200);
     expect(list.body[0].me.memberId).toBe(m.body.id);
   });
+
+  it('a RECONNECT code typed on the "already use Fifti" screen signs the new device in as that user', async () => {
+    const { shareId, code } = await shareWithCode(app, admin);
+    const old = await newUser(app);
+    const joined = await api(app).post('/v1/join').set(bearer(old.token)).send({ code, nickname: 'Đole', color: 'aqua' }).expect(201);
+    const rc = await api(app)
+      .post(`/v1/admin/shares/${shareId}/codes`)
+      .set(bearer(admin))
+      .send({ type: 'RECONNECT', memberId: joined.body.member.id })
+      .expect(201);
+
+    const typed = rc.body.code.toLowerCase().replace(/-/g, ' ');
+    const res = await api(app).post('/v1/auth/recover').send({ recoveryKey: typed, platform: 'android' }).expect(200);
+    expect(res.body.user.id).toBe(old.userId);
+    expect(res.body.recoveryKey).toBeUndefined();
+    const shares = await api(app).get('/v1/shares').set(bearer(res.body.accessToken)).expect(200);
+    expect(shares.body.map((x: { id: string }) => x.id)).toContain(shareId);
+
+    const again = await api(app).post('/v1/auth/recover').send({ recoveryKey: rc.body.code, platform: 'android' }).expect(410);
+    expect(again.body.error.code).toBe('CODE_EXHAUSTED');
+  });
+
+  it('a RECONNECT code for a member without a user creates one and returns its recovery key', async () => {
+    const { shareId } = await shareWithCode(app, admin);
+    const m = await api(app).post(`/v1/admin/shares/${shareId}/members`).set(bearer(admin)).send({ nickname: 'Kum', color: 'coral' }).expect(201);
+    const rc = await api(app).post(`/v1/admin/shares/${shareId}/codes`).set(bearer(admin)).send({ type: 'RECONNECT', memberId: m.body.id }).expect(201);
+    const res = await api(app).post('/v1/auth/recover').send({ recoveryKey: rc.body.code }).expect(200);
+    expect(res.body.recoveryKey).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    expect(res.body.user.displayName).toBe('Kum');
+    const shares = await api(app).get('/v1/shares').set(bearer(res.body.accessToken)).expect(200);
+    expect(shares.body[0].me.memberId).toBe(m.body.id);
+    await api(app).post('/v1/auth/recover').send({ recoveryKey: res.body.recoveryKey, platform: 'ios' }).expect(200);
+  });
 });
 
 describe('usages', () => {

@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Platform, User } from '../../generated/prisma/client';
+import type { AccessCode, Member, Platform, Share, User } from '../../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { generateRecoveryKey, normalizeCode, normalizeCrockford } from '../common/codes';
 import { hmacSha256, newRefreshToken, refreshTokenSessionId, sha256 } from '../common/crypto';
 import { AppError } from '../common/errors';
 import { AppConfig } from '../config/config.module';
+import { assertUsableCode } from '../join/code-checks';
 import { PrismaService } from '../prisma/prisma.service';
+import { bumpShareVersion, lockShare } from '../shares/capacity';
 import { TokenService } from './token.service';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -46,13 +48,21 @@ export class AuthService {
     return { ...session.tokens, user: userView(user), recoveryKey };
   }
 
+  /**
+   * Signs a new device in with either the user's recovery key or a one-time RECONNECT code that
+   * an admin issued for one of their members (format RC-XXXX-XXXX). Both go in `recoveryKey`.
+   */
   async recover(recoveryKey: string, platform: Platform, deviceName?: string) {
     const user = await this.prisma.user.findUnique({
       where: { recoveryKeyHash: this.hashRecoveryKey(recoveryKey) },
     });
     if (!user) {
       // Not 401: this route needs no token, and a 401 would send clients into their refresh flow.
-      const code = await this.prisma.accessCode.findUnique({ where: { code: normalizeCode(recoveryKey) }, select: { type: true } });
+      const code = await this.prisma.accessCode.findUnique({
+        where: { code: normalizeCode(recoveryKey) },
+        include: { share: true, member: true },
+      });
+      if (code?.type === 'RECONNECT') return this.recoverWithReconnectCode(code, platform, deviceName);
       if (code) {
         throw new AppError('NOT_A_RECOVERY_KEY', 'This is a share code, not a recovery key. Join with it instead.', {
           codeType: code.type,
@@ -69,6 +79,63 @@ export class AuthService {
       diff: { platform },
     });
     return { ...session.tokens, user: userView(user) };
+  }
+
+  /**
+   * A RECONNECT code signs the device in as the user behind its member, so every share of that
+   * user comes back. A member that never had a user (or lost it) gets a new user, which also gets
+   * a recovery key, returned once.
+   */
+  private async recoverWithReconnectCode(
+    code: AccessCode & { share: Share; member: Member | null },
+    platform: Platform,
+    deviceName?: string,
+  ) {
+    assertUsableCode(code);
+    const target = code.member;
+    if (!target || target.shareId !== code.shareId) throw new AppError('CODE_INVALID', 'Invalid code.');
+
+    let recoveryKey: string | undefined;
+    const userId = await this.prisma.$transaction(async (tx) => {
+      await lockShare(tx, code.shareId);
+      const fresh = await tx.accessCode.findUniqueOrThrow({ where: { id: code.id }, include: { share: true } });
+      assertUsableCode(fresh); // re-checked under the lock: one-time codes stay one-time
+      const member = await tx.member.findUniqueOrThrow({ where: { id: target.id } });
+      let owner = member.userId ? await tx.user.findUnique({ where: { id: member.userId } }) : null;
+      if (!owner) {
+        recoveryKey = generateRecoveryKey();
+        owner = await tx.user.create({
+          data: { recoveryKeyHash: this.hashRecoveryKey(recoveryKey), displayName: member.nickname.slice(0, 40) },
+        });
+      }
+      if (member.userId !== owner.id || member.status !== 'active') {
+        if (member.status !== 'active') {
+          const clash = await tx.member.findFirst({
+            where: { shareId: member.shareId, status: 'active', color: member.color, id: { not: member.id } },
+          });
+          if (clash) throw new AppError('COLOR_TAKEN', 'Color already taken.', { color: member.color });
+        }
+        await tx.member.update({ where: { id: member.id }, data: { userId: owner.id, status: 'active' } });
+        await bumpShareVersion(tx, member.shareId);
+      }
+      await tx.accessCode.update({ where: { id: code.id }, data: { usedCount: { increment: 1 } } });
+      await this.audit.log(
+        {
+          actor: 'system',
+          shareId: member.shareId,
+          entity: 'Member',
+          entityId: member.id,
+          action: 'reconnect_device',
+          diff: { codeId: code.id, userId: owner.id, platform, newUser: Boolean(recoveryKey) },
+        },
+        tx,
+      );
+      return owner.id;
+    });
+
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const session = await this.createDevice(user.id, platform, deviceName);
+    return { ...session.tokens, user: userView(user), ...(recoveryKey ? { recoveryKey } : {}) };
   }
 
   /**

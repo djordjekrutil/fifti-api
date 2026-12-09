@@ -6,6 +6,7 @@ import type { UserPrincipal } from '../common/auth/auth.types';
 import { normalizeCode } from '../common/codes';
 import { AppError, validation } from '../common/errors';
 import { PrismaService, Tx } from '../prisma/prisma.service';
+import { assertUsableCode } from './code-checks';
 import { bumpShareVersion, lockShare } from '../shares/capacity';
 import { ShareViewService } from '../shares/share-view.service';
 
@@ -113,20 +114,8 @@ export class JoinService {
       where: { code: normalized },
       include: { share: { include: { members: { orderBy: { joinedAt: 'asc' } } } }, member: true },
     });
-    const now = Date.now();
     if (!code) throw new AppError('CODE_INVALID', 'Invalid code.');
-    if (code.revokedAt) throw new AppError('CODE_REVOKED', 'Code revoked.');
-    if (code.expiresAt && code.expiresAt.getTime() < now) throw new AppError('CODE_EXPIRED', 'Code expired.');
-    if (code.maxUses !== null && code.usedCount >= code.maxUses) {
-      throw new AppError('CODE_EXHAUSTED', 'Code already used up.');
-    }
-    const { share } = code;
-    if (share.status === 'draft' || share.status === 'archived') {
-      throw new AppError('SHARE_NOT_ACTIVE', 'Share is not active.');
-    }
-    if (share.expiresAt && share.expiresAt.getTime() < now) {
-      throw new AppError('SHARE_EXPIRED', 'Share has expired.');
-    }
+    assertUsableCode(code);
     return code;
   }
 }
