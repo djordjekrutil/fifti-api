@@ -13,7 +13,12 @@ import {
 } from '../contract/schemas';
 import { SharesService } from './shares.service';
 
-const etagOf = (version: number) => `"v${version}"`;
+/**
+ * Bump when the share detail response changes shape or content for the same data (for example
+ * image links), so clients holding an old body get a fresh one instead of 304.
+ */
+export const SHARE_DETAIL_FORMAT = 2;
+export const etagOf = (version: number) => `"v${version}-f${SHARE_DETAIL_FORMAT}"`;
 
 @ApiTags('shares')
 @UserAuth()

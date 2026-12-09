@@ -24,7 +24,7 @@ Base URL: `/v1` (health check: `GET /health`, no prefix). JSON, UTF-8, `camelCas
 - Money with units: a usage's paid cost is `round(totalPriceMinor × quantity × unitCost / capacity)`. `totals.paidMinor` covers all units; `savingsMinor` covers only usages with a known regular price (so `savingsMinor = regularMinor − paidMinor` exactly when `usageWithoutPrice = 0`).
 - Creating or editing a usage locks the share row in a transaction and rejects if `remaining` would go below 0 (`409 INSUFFICIENT_CAPACITY`).
 - Every create carries a client-generated `clientId` (UUID v4). The same `clientId` from the same user returns the original result (`200`) instead of a duplicate (`201`). Safe to retry after network errors, also in parallel.
-- Every share response has `version` (integer, increments on any change) and an `ETag`. Clients poll `GET /shares/:id` with `If-None-Match` (`304` when unchanged).
+- Every share response has `version` (integer, increments on any change) and an `ETag`. Clients poll `GET /shares/:id` with `If-None-Match` (`304` when unchanged). Treat the ETag as opaque: it also changes when the server changes the response format (e.g. image links), not only when `version` does.
 
 ### Identity
 - No passwords for app users. A **User** is created anonymously on first launch and owns **Devices** (refresh tokens) and **Members** (one per share joined).
