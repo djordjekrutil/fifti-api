@@ -8,6 +8,8 @@ const config: Config = {
     '^.+\\.ts$': ['ts-jest', { tsconfig: { module: 'commonjs', moduleResolution: 'node10', isolatedModules: true }, diagnostics: false }],
   },
   testEnvironment: 'node',
+  // Some specs import modules that validate env on load; CI has no .env.
+  setupFiles: ['<rootDir>/test/env.ts'],
 };
 
 export default config;

@@ -26,4 +26,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # Apply pending migrations, then start. Safe with one replica; with more, move the migration
 # to a pre-deploy step so instances do not race.
-CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec node dist/src/main.js"]
+CMD ["sh", "-c", ": \"${DATABASE_URL:?DATABASE_URL is not set on this service - see README, Railway steps}\" && node_modules/.bin/prisma migrate deploy && exec node dist/src/main.js"]
