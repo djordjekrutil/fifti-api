@@ -262,6 +262,9 @@ export class CopyItemsParamsDto extends createZodDto(CopyItemsParams) {}
 export const CsvImportResponse = z
   .object({
     created: z.array(AdminItemSchema),
+    /** Rows whose name matched an existing item; only non-empty cells were applied. */
+    updated: z.array(AdminItemSchema),
+    /** Skipped rows, plus warnings (e.g. an image that is not a link) for rows that were imported. */
     errors: z.array(z.object({ line: z.number().int(), message: z.string() })),
   })
   .meta({ id: 'CsvImportResponse' });

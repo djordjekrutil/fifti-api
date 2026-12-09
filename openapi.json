@@ -4679,6 +4679,12 @@
               "$ref": "#/components/schemas/AdminItem"
             }
           },
+          "updated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminItem"
+            }
+          },
           "errors": {
             "type": "array",
             "items": {
@@ -4703,6 +4709,7 @@
         },
         "required": [
           "created",
+          "updated",
           "errors"
         ],
         "additionalProperties": false
