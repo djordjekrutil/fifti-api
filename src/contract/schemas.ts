@@ -39,9 +39,22 @@ export const UserSchema = z
   .object({ id: uuid, displayName: z.string().nullable(), createdAt: isoDate })
   .meta({ id: 'User' });
 
+/**
+ * Lenient on purpose: clients send whatever their platform reports. Platform is lowercased and an
+ * unknown or missing value becomes 'web'; deviceName (often a long user agent on web) is cut to 80.
+ */
+const DevicePlatform = z.preprocess((v) => {
+  const p = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return p === 'ios' || p === 'android' ? p : 'web';
+}, PlatformSchema);
+const DeviceName = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().slice(0, 80) || undefined : undefined),
+  z.string().max(80).optional(),
+);
+
 export const AnonymousAuthBody = z.object({
-  platform: PlatformSchema,
-  deviceName: z.string().trim().max(80).optional(),
+  platform: DevicePlatform,
+  deviceName: DeviceName,
 });
 export class AnonymousAuthDto extends createZodDto(AnonymousAuthBody) {}
 
@@ -50,8 +63,8 @@ export class RefreshDto extends createZodDto(RefreshBody) {}
 
 export const RecoverBody = z.object({
   recoveryKey: z.string().min(12).max(40),
-  platform: PlatformSchema,
-  deviceName: z.string().trim().max(80).optional(),
+  platform: DevicePlatform,
+  deviceName: DeviceName,
 });
 export class RecoverDto extends createZodDto(RecoverBody) {}
 

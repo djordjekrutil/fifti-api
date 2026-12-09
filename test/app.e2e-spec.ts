@@ -36,9 +36,21 @@ describe('health and errors', () => {
   });
 
   it('validation errors list the issues', async () => {
-    const res = await api(app).post('/v1/auth/anonymous').send({ platform: 'nokia' }).expect(400);
+    const user = await newUser(app);
+    const res = await api(app).post('/v1/join').set(bearer(user.token)).send({ code: 'x' }).expect(400);
     expect(res.body.error.code).toBe('VALIDATION_FAILED');
-    expect(res.body.error.details.issues[0].path).toBe('platform');
+    expect(res.body.error.details.issues[0].path).toBe('code');
+  });
+
+  it('anonymous auth accepts any platform spelling and a long device name', async () => {
+    const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    for (const body of [{ platform: 'Web', deviceName: ua }, { platform: 'nokia' }, {}, { platform: 'ANDROID', deviceName: '' }]) {
+      const res = await api(app).post('/v1/auth/anonymous').send(body).expect(201);
+      expect(res.body.accessToken).toBeTruthy();
+    }
+    const first = await api(app).post('/v1/auth/anonymous').send({ platform: ' iOS ', deviceName: ua }).expect(201);
+    const devices = await api(app).get('/v1/me/devices').set(bearer(first.body.accessToken)).expect(200);
+    expect(devices.body[0]).toMatchObject({ platform: 'ios', name: ua.slice(0, 80) });
   });
 });
 
