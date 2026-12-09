@@ -2570,6 +2570,9 @@
           },
           "user": {
             "$ref": "#/components/schemas/User"
+          },
+          "recoveryKey": {
+            "type": "string"
           }
         },
         "required": [

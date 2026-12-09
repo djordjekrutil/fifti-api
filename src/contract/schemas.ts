@@ -82,7 +82,11 @@ export const AnonymousAuthResponse = TokenPairSchema.extend({
 }).meta({ id: 'AnonymousAuthResponse' });
 export class AnonymousAuthResponseDto extends createZodDto(AnonymousAuthResponse) {}
 
-export const RecoverResponse = TokenPairSchema.extend({ user: UserSchema }).meta({
+export const RecoverResponse = TokenPairSchema.extend({
+  user: UserSchema,
+  /** Only when a RECONNECT code created a new user: their recovery key, shown once. */
+  recoveryKey: z.string().optional(),
+}).meta({
   id: 'RecoverResponse',
 });
 export class RecoverResponseDto extends createZodDto(RecoverResponse) {}
