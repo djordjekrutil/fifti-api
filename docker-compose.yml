@@ -1,0 +1,37 @@
+# Local development services. Start with: docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fifti
+      POSTGRES_PASSWORD: fifti
+      POSTGRES_DB: fifti
+    ports: ['5432:5432']
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U fifti']
+      interval: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: fifti
+      MINIO_ROOT_PASSWORD: fifti-minio-secret
+    ports: ['9000:9000', '9001:9001']
+    volumes: [minio-data:/data]
+
+  # Creates the "fifti" bucket with public read for uploaded images.
+  minio-init:
+    image: minio/mc:latest
+    depends_on: [minio]
+    entrypoint: >
+      sh -c "sleep 3 && mc alias set local http://minio:9000 fifti fifti-minio-secret &&
+             mc mb -p local/fifti && mc anonymous set download local/fifti"
+
+volumes:
+  db-data:
+  minio-data:

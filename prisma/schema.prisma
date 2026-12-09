@@ -1,0 +1,289 @@
+// Fifti data model. Money is always integer minor units (BigInt), never floats.
+// Partial unique indexes (active members) live in the migration SQL, see prisma/migrations.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Platform {
+  ios
+  android
+  web
+}
+
+enum AdminRole {
+  OWNER
+  ADMIN
+}
+
+enum ShareCategory {
+  food
+  fitness
+  carwash
+  sport
+  coffee
+  wellness
+  other
+}
+
+enum ShareStatus {
+  draft
+  active
+  completed
+  archived
+}
+
+enum MemberColor {
+  aqua
+  lime
+  lavender
+  peach
+  coral
+  green
+}
+
+enum MemberStatus {
+  active
+  left
+  removed
+}
+
+enum CodeType {
+  JOIN
+  RECONNECT
+}
+
+enum ImportStatus {
+  queued
+  running
+  ready
+  failed
+  applied
+}
+
+enum ActorType {
+  user
+  admin
+  system
+}
+
+model User {
+  id              String   @id @default(uuid()) @db.Uuid
+  displayName     String?
+  recoveryKeyHash String   @unique
+  createdAt       DateTime @default(now())
+
+  devices Device[]
+  members Member[]
+  usages  Usage[]  @relation("UsageCreatedByUser")
+}
+
+model Device {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  platform         Platform
+  name             String?
+  refreshTokenHash String
+  lastSeenAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Admin {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  name         String?
+  passwordHash String
+  role         AdminRole @default(ADMIN)
+  disabledAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  sessions AdminSession[]
+}
+
+model AdminSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  adminId          String    @db.Uuid
+  refreshTokenHash String
+  lastSeenAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+model Share {
+  id                    String        @id @default(uuid()) @db.Uuid
+  name                  String
+  subtitle              String?
+  category              ShareCategory @default(other)
+  imageUrl              String?
+  unitOne               String
+  unitFew               String
+  unitMany              String
+  capacity              Int
+  totalPriceMinor       BigInt
+  currency              String        @default("RSD") @db.Char(3)
+  regularUnitPriceMinor BigInt?
+  startsAt              DateTime      @default(now())
+  expiresAt             DateTime?
+  memberLimit           Int?
+  allowLogForOthers     Boolean       @default(false)
+  status                ShareStatus   @default(draft)
+  version               Int           @default(1)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  members Member[]
+  codes   AccessCode[]
+  items   Item[]
+  usages  Usage[]
+  imports MenuImport[]
+}
+
+model Member {
+  id          String       @id @default(uuid()) @db.Uuid
+  shareId     String       @db.Uuid
+  userId      String?      @db.Uuid
+  nickname    String
+  color       MemberColor
+  entitlement Int?
+  status      MemberStatus @default(active)
+  joinedAt    DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  share         Share             @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  user          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  preference    MemberPreference?
+  usages        Usage[]           @relation("UsageMember")
+  createdUsages Usage[]           @relation("UsageCreatedByMember")
+  codes         AccessCode[]
+
+  @@index([shareId])
+  @@index([userId])
+}
+
+model MemberPreference {
+  memberId  String   @id @db.Uuid
+  archived  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+}
+
+model AccessCode {
+  id               String    @id @default(uuid()) @db.Uuid
+  shareId          String    @db.Uuid
+  code             String    @unique // normalized: uppercase, no dashes or spaces
+  display          String // as shown to people, e.g. SALAD-7K2Q
+  type             CodeType  @default(JOIN)
+  memberId         String?   @db.Uuid
+  maxUses          Int?
+  usedCount        Int       @default(0)
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  createdByAdminId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+
+  share  Share   @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  member Member? @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([shareId])
+}
+
+model Item {
+  id                String   @id @default(uuid()) @db.Uuid
+  shareId           String   @db.Uuid
+  name              String
+  description       String?
+  category          String?
+  imageUrl          String?
+  regularPriceMinor BigInt?
+  unitCost          Int      @default(1)
+  available         Boolean  @default(true)
+  sortOrder         Int      @default(0)
+  sourceUrl         String?
+  importId          String?  @db.Uuid
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  share  Share   @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  usages Usage[]
+
+  @@index([shareId])
+}
+
+model Usage {
+  id                String    @id @default(uuid()) @db.Uuid
+  clientId          String    @db.Uuid
+  shareId           String    @db.Uuid
+  memberId          String    @db.Uuid
+  createdByMemberId String?   @db.Uuid // null when an admin recorded it
+  createdByUserId   String?   @db.Uuid
+  createdByAdminId  String?   @db.Uuid
+  itemId            String?   @db.Uuid
+  quantity          Int
+  unitCost          Int       @default(1) // snapshot of item.unitCost
+  usedAt            DateTime
+  regularPriceMinor BigInt? // snapshot of the per-unit regular price
+  deletedAt         DateTime?
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  share           Share   @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  member          Member  @relation("UsageMember", fields: [memberId], references: [id], onDelete: Cascade)
+  createdByMember Member? @relation("UsageCreatedByMember", fields: [createdByMemberId], references: [id], onDelete: SetNull)
+  createdByUser   User?   @relation("UsageCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  item            Item?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@unique([createdByUserId, clientId])
+  @@index([shareId, deletedAt, usedAt])
+  @@index([memberId])
+  @@index([itemId])
+}
+
+model MenuImport {
+  id               String       @id @default(uuid()) @db.Uuid
+  shareId          String       @db.Uuid
+  query            String
+  urls             String[]
+  status           ImportStatus @default(queued)
+  suggestions      Json         @default("[]")
+  error            String?
+  createdByAdminId String       @db.Uuid
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  share Share @relation(fields: [shareId], references: [id], onDelete: Cascade)
+
+  @@index([shareId])
+}
+
+model AuditLog {
+  id        String    @id @default(uuid()) @db.Uuid
+  actorType ActorType
+  actorId   String?
+  shareId   String?   @db.Uuid
+  entity    String
+  entityId  String
+  action    String
+  diff      Json      @default("{}")
+  createdAt DateTime  @default(now())
+
+  @@index([shareId, createdAt])
+  @@index([entity, entityId])
+}
