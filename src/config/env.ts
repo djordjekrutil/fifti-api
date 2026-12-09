@@ -29,6 +29,8 @@ export const envSchema = z.object({
 
   BOOTSTRAP_ADMIN_EMAIL: optionalString,
   BOOTSTRAP_ADMIN_PASSWORD: optionalString,
+  /** One-off recovery: on the next start, set the bootstrap admin's password from env. Remove afterwards. */
+  BOOTSTRAP_ADMIN_RESET: bool(false),
 
   JOBS_ENABLED: bool(true),
   ANTHROPIC_API_KEY: optionalString,
