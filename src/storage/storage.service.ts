@@ -127,7 +127,7 @@ export class StorageService {
         const res = await fetch(current, {
           signal: AbortSignal.timeout(15_000),
           redirect: 'manual',
-          headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+          headers: { accept: 'image/webp,image/jpeg,image/png;q=0.9,image/*;q=0.5' },
         });
         if (res.status >= 300 && res.status < 400) {
           const next = res.headers.get('location');

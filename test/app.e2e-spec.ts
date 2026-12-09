@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { INestApplication } from '@nestjs/common';
 import { adminToken, api, AppUser, bearer, createApp, join, newUser, researcherCalls, shareWithCode, uuid } from './helpers';
 
@@ -421,22 +422,26 @@ describe('admin', () => {
     expect(url).toMatch(new RegExp(`/v1/images/items/${item.body.id}\\?v=[0-9a-f]{10}$`));
     expect(items.find((i) => i.id === plain.body.id)!.imageUrl).toBeNull();
 
-    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    // Like Wolt: the source answers with AVIF, which Flutter cannot decode.
+    const avif = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#CBF56E' } }).avif().toBuffer();
     const realFetch = global.fetch;
     const spy = jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
       const target = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
       if (target.startsWith('https://cdn.example.com/')) {
-        return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } });
+        return new Response(new Uint8Array(avif), { status: 200, headers: { 'content-type': 'image/avif' } });
       }
       return realFetch(input, init);
     });
     try {
       const path = new URL(url).pathname + new URL(url).search;
       const img = await api(app).get(path).set('Origin', 'http://localhost:5173').expect(200);
-      expect(img.headers['content-type']).toBe('image/png');
+      expect(img.headers['content-type']).toBe('image/webp');
       expect(img.headers['cache-control']).toContain('max-age');
       expect(img.headers['access-control-allow-origin']).toBeTruthy();
-      expect(Buffer.from(img.body as Buffer).equals(png)).toBe(true);
+      const meta = await sharp(Buffer.from(img.body as Buffer)).metadata();
+      expect([meta.format, meta.width]).toEqual(['webp', 800]);
+      const thumb = await api(app).get(`${path}&w=160`).expect(200);
+      expect((await sharp(Buffer.from(thumb.body as Buffer)).metadata()).width).toBe(160);
     } finally {
       spy.mockRestore();
     }
